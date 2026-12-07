@@ -44,13 +44,13 @@ dependencies:
     condition: postgres-operator.enabled
   - name: rabbitmq
     repository: oci://registry-1.docker.io/cloudpirates
-    version: 0.2.12
+    version: 0.21.32
     condition: rabbitmq.enabled
   - name: redis
     repository: oci://registry-1.docker.io/cloudpirates
-    version: 0.19.0
+    version: 0.38.1
     condition: redis.enabled
   - name: memcached
     repository: oci://registry-1.docker.io/cloudpirates
-    version: 0.9.6
+    version: 0.14.13
     condition: geonode.memcached.enabled
