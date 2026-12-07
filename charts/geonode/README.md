@@ -1,6 +1,6 @@
 # geonode-k8s
 
-![Version: 2.0.1](https://img.shields.io/badge/Version-2.0.1-informational?style=flat-square)
+![Version: 2.1.0](https://img.shields.io/badge/Version-2.1.0-informational?style=flat-square)
 
 Helm Chart for Geonode. Supported versions: Geonode: 5.1.1, Geoserver: 2.28.6-latest, pyCSW: 3.0.0-beta2
 
