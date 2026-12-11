@@ -1,0 +1,83 @@
+name: GWDG PR Review
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    # "All paths": GitHub evaluates path filters on the three-dot diff of the
+    # PR head against its BASE branch and skips the workflow when no files
+    # changed. This guards the stacked-PR case: a layer PR merged into a lower
+    # stack branch has a large diff against the default branch but zero
+    # changed files against its actual base, so no review should trigger.
+    paths:
+      - "**"
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: "Pull request number to review"
+        required: true
+      model:
+        description: "Model id, see https://chat-ai.academiccloud.de/v1/models"
+        required: false
+        default: ""
+
+jobs:
+  review:
+    # Supersede in-flight reviews when the PR receives new pushes so only the
+    # latest commit is reviewed (also avoids duplicate reviews from merges of
+    # the default branch into the PR branch).
+    concurrency:
+      group: ${{ github.workflow }}-pr-${{ github.event.pull_request.number || inputs.pr }}
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      # Precedence: workflow_dispatch input, then the repository variable
+      # GWDG_REVIEW_MODEL, then the default below. Swap models without
+      # touching this file by setting the repository variable.
+      GWDG_MODEL: >-
+        ${{ inputs.model != '' && inputs.model
+            || vars.GWDG_REVIEW_MODEL != '' && vars.GWDG_REVIEW_MODEL
+            || 'deepseek-v4.1-flash-1017' }}
+      PR_NUMBER: ${{ inputs.pr || github.event.pull_request.number }}
+      # Pull requests from forks do not receive secrets. The runner then exits
+      # successfully with a warning annotation instead of failing the check.
+      GWDG_ALLOW_SKIP: "1"
+      # Repository-specific review instructions, appended to the system prompt.
+      GWDG_REVIEW_CONTEXT: |
+        This repository contains the Helm charts that deploy GeoNode on Kubernetes.
+
+        Focus on Helm template correctness (values indentation, defaults, required values), Kubernetes API validity, securityContext and readOnlyRootFilesystem compatibility, resource limits, and chart version bumps or lock files.
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Collect pull request diff
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh pr diff "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" > pr.diff
+
+      - name: Request review from GWDG AcademicCloud
+        env:
+          ACADEMICCLOUD_API_KEY: ${{ secrets.ACADEMICCLOUD_API_KEY }}
+          DIFF_PATH: pr.diff
+          REVIEW_PATH: review.md
+          FINDINGS_PATH: findings.json
+        run: python3 .github/scripts/gwdg_pr_review.py
+
+      - name: Post findings as inline comments on the diff
+        if: hashFiles('findings.json') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ inputs.pr || github.event.pull_request.number }}
+          DIFF_PATH: pr.diff
+          FINDINGS_PATH: findings.json
+        run: python3 .github/scripts/post_review_comments.py
+
+      - name: Post review as a pull request comment
+        if: hashFiles('review.md') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file review.md
